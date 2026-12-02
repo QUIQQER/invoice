@@ -7,10 +7,46 @@ use PHPUnit\Framework\TestCase;
 use QUI\ERP\Accounting\Invoice\InvoiceTemporary;
 use QUI\ERP\Accounting\Invoice\Output\OutputProviderInvoice;
 use QUI\ERP\User;
+use QUI\Locale;
 use ReflectionMethod;
 
 class InvoicePlaceholdersUnitTest extends TestCase
 {
+    public function testSalutationUsesTheCustomerLocale(): void
+    {
+        $Locale = $this->getMockBuilder(Locale::class)
+            ->onlyMethods(['get'])
+            ->getMock();
+        $Locale->setCurrent('en');
+        $Locale->expects(self::once())
+            ->method('get')
+            ->with('quiqqer/erp', 'salutation.formal.company_generic')
+            ->willReturn('Dear Sir or Madam,');
+
+        $Customer = $this->getMockBuilder(User::class)
+            ->setConstructorArgs([[
+                'uuid' => 'invoice-placeholder-test',
+                'lang' => 'en',
+                'isCompany' => true
+            ]])
+            ->onlyMethods(['getLocale'])
+            ->getMock();
+        $Customer->method('getLocale')->willReturn($Locale);
+
+        $Draft = $this->createMock(InvoiceTemporary::class);
+        $Draft->method('getPrefixedNumber')->willReturn('DRAFT-133');
+        $Draft->method('getAttribute')->willReturnMap([
+            ['date', '2026-09-29'],
+            ['hash', 'invoice-placeholder-test'],
+            ['contact_person', 'Test Contact']
+        ]);
+
+        $Method = new ReflectionMethod(OutputProviderInvoice::class, 'getInvoiceLocaleVar');
+        $variables = $Method->invoke(null, $Draft, $Customer);
+
+        self::assertSame('Dear Sir or Madam,', $variables['salutationText']);
+    }
+
     /**
      * @param array<string, mixed> $attributes
      */
