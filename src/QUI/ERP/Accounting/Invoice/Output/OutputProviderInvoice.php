@@ -388,6 +388,8 @@ class OutputProviderInvoice implements OutputProviderInterface
         Invoice | InvoiceTemporary $Invoice,
         ?QUI\ERP\User $Customer
     ): array {
+        $Locale = $Customer?->getLocale() ?? QUI::getLocale();
+
         if ($Customer === null) {
             $Customer = QUI\ERP\User::convertUserToErpUser(
                 QUI::getUsers()->getNobody()
@@ -415,12 +417,12 @@ class OutputProviderInvoice implements OutputProviderInterface
         return array_merge([
             'invoiceId' => $Invoice->getPrefixedNumber(),
             'hash' => $Invoice->getAttribute('hash'),
-            'date' => self::dateFormat($Invoice->getAttribute('date'), $Customer->getLocale()),
+            'date' => self::dateFormat($Invoice->getAttribute('date'), $Locale),
             'systemCompany' => self::getCompanyName(),
 
             'contactPerson' => $contactPerson,
             'contactPersonOrName' => $contactPerson,
-            'salutationText' => QUI\ERP\Utils\User::getUserSalutation($Customer)
+            'salutationText' => QUI\ERP\Utils\User::getUserSalutation($Customer, $Locale)
         ], $customerVariables);
     }
 
