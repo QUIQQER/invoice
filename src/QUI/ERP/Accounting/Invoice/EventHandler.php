@@ -6,13 +6,14 @@
 
 namespace QUI\ERP\Accounting\Invoice;
 
-use horstoeko\zugferd\ZugferdDocumentBuilder;
+use Closure;
 use horstoeko\zugferd\ZugferdDocumentPdfBuilder;
-use horstoeko\zugferd\ZugferdDocumentPdfMerger;
+use horstoeko\zugferd\ZugferdProfiles;
 use QUI;
 use QUI\ERP\Accounting\Invoice\Output\OutputProviderCancelled;
 use QUI\ERP\Accounting\Invoice\Output\OutputProviderCreditNote;
 use QUI\ERP\Accounting\Invoice\Output\OutputProviderInvoice;
+use QUI\ERP\Accounting\Invoice\Utils\Invoice as InvoiceUtils;
 use QUI\ERP\Accounting\Payments\Transactions\Transaction;
 use QUI\ERP\Exception;
 use QUI\ERP\Products\Handler\Fields;
@@ -20,6 +21,7 @@ use QUI\ERP\Products\Handler\Search;
 use QUI\Mail\Mailer;
 use QUI\Package\Package;
 use QUI\Smarty\Collector;
+use QUI\Utils\BoolHelper;
 use QUI\Utils\Doctrine;
 
 use function array_unique;
@@ -40,6 +42,8 @@ class EventHandler
 {
     /** Document attribute for callers that control electronic invoice embedding themselves. */
     public const PDF_SKIP_ELECTRONIC_INVOICE = 'quiqqerInvoiceSkipElectronicInvoice';
+
+    private static ?Closure $settingsSaveWrapper = null;
 
     /**
      * event: on package setup
@@ -395,6 +399,120 @@ class EventHandler
         }
     }
 
+    /** @param array<string, mixed> $params */
+    public static function onAjaxCallBefore(string $function, array $params): void
+    {
+        if ($function !== 'ajax_settings_save' || !is_string($params['file'] ?? null)) {
+            return;
+        }
+
+        $registration = QUI\Ajax::getRegisteredCallables()[$function] ?? null;
+
+        if ($registration === null || $registration['callable'] === self::$settingsSaveWrapper) {
+            return;
+        }
+
+        $saveSettings = $registration['callable'];
+
+        // Validate inside the Ajax callback so Core returns the localized error to the settings panel.
+        self::$settingsSaveWrapper = static function (mixed $file, mixed $params) use ($saveSettings): void {
+            self::validateZugferdSettingsSave($file, $params);
+            $saveSettings($file, $params);
+        };
+
+        QUI\Ajax::registerFunction($function, self::$settingsSaveWrapper, $registration['params']);
+    }
+
+    private static function validateZugferdSettingsSave(mixed $file, mixed $params): void
+    {
+        if (!is_string($file)) {
+            return;
+        }
+
+        $files = json_decode($file, true);
+
+        if (!is_array($files) && !is_string($files)) {
+            return;
+        }
+
+        $invoiceSettingsFile = realpath(OPT_DIR . 'quiqqer/invoice/settings.xml');
+        $erpSettingsFile = realpath(OPT_DIR . 'quiqqer/erp/settings.xml');
+        $savesInvoiceSettings = false;
+        $savesCompanySettings = false;
+
+        foreach ((array)$files as $file) {
+            if (!is_string($file)) {
+                continue;
+            }
+
+            if (!file_exists($file)) {
+                $file = CMS_DIR . $file;
+            }
+
+            if (!file_exists($file)) {
+                continue;
+            }
+
+            $resolvedFile = realpath($file);
+
+            if ($resolvedFile !== false) {
+                $savesInvoiceSettings = $savesInvoiceSettings || $resolvedFile === $invoiceSettingsFile;
+                $savesCompanySettings = $savesCompanySettings || $resolvedFile === $erpSettingsFile;
+            }
+        }
+
+        if (!$savesInvoiceSettings) {
+            return;
+        }
+
+        $submitted = is_string($params) ? json_decode($params, true) : $params;
+        $invoiceSettings = $submitted['invoice'] ?? null;
+
+        if (
+            !is_array($invoiceSettings)
+            || (!array_key_exists('zugferdInvoiceAttachment', $invoiceSettings)
+                && !array_key_exists('zugferdInvoiceAttachmentType', $invoiceSettings))
+        ) {
+            return;
+        }
+
+        $Config = Settings::getConfig();
+        $configuredProfile = $Config->getValue('invoice', 'zugferdInvoiceAttachmentType');
+        $invoiceSettings += [
+            'zugferdInvoiceAttachment' => $Config->getValue('invoice', 'zugferdInvoiceAttachment'),
+            'zugferdInvoiceAttachmentType' => $configuredProfile === false
+                ? ZugferdProfiles::PROFILE_EN16931
+                : $configuredProfile
+        ];
+        $enabled = $invoiceSettings['zugferdInvoiceAttachment'] ?? 0;
+
+        if ((!is_bool($enabled) && !is_int($enabled) && !is_string($enabled)) || !BoolHelper::JSBool($enabled)) {
+            return;
+        }
+
+        $profile = (int)($invoiceSettings['zugferdInvoiceAttachmentType'] ?? ZugferdProfiles::PROFILE_EN16931);
+        $company = $submitted['company'] ?? null;
+        $pendingCompanySettings = $savesCompanySettings && is_array($company) ? $company : [];
+        $fields = InvoiceUtils::getInvalidZugferdSellerFields($profile, $pendingCompanySettings);
+
+        if ($fields === []) {
+            return;
+        }
+
+        $Locale = QUI::getLocale();
+        $labels = array_map(static function (string $field) use ($Locale): string {
+            if ($field === 'taxIdOrRegister') {
+                return $Locale->get('quiqqer/invoice', 'invoice.settings.zugferd.seller.identifier');
+            }
+
+            return $Locale->get('quiqqer/erp', 'menu.erp.company.' . $field);
+        }, $fields);
+
+        throw new QUI\Exception($Locale->get('quiqqer/invoice', 'invoice.settings.zugferd.seller.invalid', [
+            'fields' => implode(', ', $labels)
+        ]), 400);
+    }
+
     public static function onQuiqqerHtmlToPDFCreated(QUI\HtmlToPdf\Document $Document, string $filename): void
     {
         if ($Document->getAttribute(self::PDF_SKIP_ELECTRONIC_INVOICE)) {
@@ -407,18 +525,32 @@ class EventHandler
             return;
         }
 
-        // extend pdf with e-invoice
+        if (!file_exists($filename)) {
+            return;
+        }
+
         $Config = Settings::getConfig();
 
-        if (file_exists($filename) && $Config->getValue('invoice', 'zugferdInvoiceAttachment')) {
-            // ZUGFeRD has its own profile setting and must not inherit the XRechnung profile.
-            $document = QUI\ERP\Accounting\Invoice\Utils\Invoice::getElectronicInvoice(
-                $Entity,
-                (int)$Config->getValue('invoice', 'zugferdInvoiceAttachmentType')
-            );
-            $pdfBuilder = new ZugferdDocumentPdfBuilder($document, $filename);
-            $pdfBuilder->generateDocument()->saveDocument($filename);
+        if (!$Config->getValue('invoice', 'zugferdInvoiceAttachment')) {
+            return;
         }
+
+        $configuredProfile = $Config->getValue('invoice', 'zugferdInvoiceAttachmentType');
+        $profile = $configuredProfile === false ? ZugferdProfiles::PROFILE_EN16931 : (int)$configuredProfile;
+        $fields = InvoiceUtils::getInvalidZugferdSellerFields($profile);
+
+        if ($fields !== []) {
+            QUI\System\Log::addWarning('ZUGFeRD attachment skipped due to incomplete seller settings.', [
+                'profile' => $profile,
+                'fields' => $fields
+            ]);
+
+            return;
+        }
+
+        $document = InvoiceUtils::getElectronicInvoice($Entity, $profile);
+        $pdfBuilder = new ZugferdDocumentPdfBuilder($document, $filename);
+        $pdfBuilder->generateDocument()->saveDocument($filename);
     }
 
     /**

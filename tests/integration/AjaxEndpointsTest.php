@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace QUITests\ERP\Accounting\Invoice\Integration;
 
 use Closure;
+use horstoeko\zugferd\ZugferdProfiles;
 use QUI;
 use QUI\Ajax;
+use QUI\ERP\Accounting\Invoice\EventHandler;
 use QUI\ERP\Accounting\Invoice\Handler;
 use QUI\ERP\Accounting\Invoice\Invoice;
 use QUI\ERP\Accounting\Invoice\ProcessingStatus\Handler as ProcessingStatusHandler;
 use QUI\ERP\Accounting\Payments\Methods\Cash\Payment as CashPayment;
 use QUI\ERP\Accounting\Payments\Types\Factory as PaymentFactory;
 use QUI\Interfaces\Users\User;
+use QUI\Security\CsrfToken;
 use QUITests\ERP\Accounting\Invoice\SqliteIntegrationTestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -50,6 +53,84 @@ class AjaxEndpointsTest extends SqliteIntegrationTestCase
         $this->setAjaxState('permissions', $this->originalAjaxPermissions);
 
         parent::tearDown();
+    }
+
+    public function testZugferdActivationValidatesSellerDataBeforeSaving(): void
+    {
+        $callbacks = simplexml_load_file(OPT_DIR . 'quiqqer/invoice/events.xml');
+        $listeners = $callbacks->xpath('/quiqqer/events/event[@on="onAjaxCallBefore"]');
+        $callback = [EventHandler::class, 'onAjaxCallBefore'];
+        self::assertSame('\\' . implode('::', $callback), (string)$listeners[0]['fire']);
+
+        $saveCount = 0;
+        Ajax::registerFunction('ajax_settings_save', static function ($file, $params) use (&$saveCount): void {
+            $saveCount++;
+        }, ['file', 'params']);
+        $EventManager = QUI::getEvents();
+
+        $request = [
+            'file' => json_encode([
+                OPT_DIR . 'quiqqer/erp/settings.xml',
+                OPT_DIR . 'quiqqer/invoice/settings.xml'
+            ], JSON_THROW_ON_ERROR),
+            '_csrf' => CsrfToken::get()
+        ];
+        $settings = [
+            'invoice' => [
+                'zugferdInvoiceAttachment' => 'true',
+                'zugferdInvoiceAttachmentType' => ZugferdProfiles::PROFILE_EN16931
+            ],
+            'company' => [
+                'name' => ' ',
+                'country' => 'ZZ',
+                'taxId' => '',
+                'register' => '',
+                'taxNumber' => '12/345/67890',
+                'city' => '',
+                'zipCode' => '',
+                'owner' => '',
+                'phone' => '',
+                'email' => ''
+            ]
+        ];
+        $save = static function (array $settings) use ($request): array {
+            $request['params'] = json_encode($settings, JSON_THROW_ON_ERROR);
+
+            return (new Ajax())->callRequestFunction('ajax_settings_save', $request);
+        };
+
+        $EventManager->addEvent('onAjaxCallBefore', $callback);
+
+        try {
+            $error = $save($settings)['Exception'];
+            self::assertSame(400, $error['code']);
+            self::assertStringNotContainsString('onAjaxCallBefore', $error['message']);
+            self::assertSame(0, $saveCount);
+
+            $settings['company']['name'] = 'Seller';
+            $settings['company']['country'] = ' de ';
+            self::assertSame(400, $save($settings)['Exception']['code']);
+
+            $settings['company']['register'] = 'HRB 12345';
+            self::assertSame(['result' => null], $save($settings));
+
+            $settings['invoice']['zugferdInvoiceAttachmentType'] = ZugferdProfiles::PROFILE_XRECHNUNG_3;
+            self::assertSame(400, $save($settings)['Exception']['code']);
+
+            $settings['company']['city'] = 'Berlin';
+            $settings['company']['zipCode'] = '10115';
+            $settings['company']['owner'] = 'Seller Contact';
+            $settings['company']['phone'] = '+49 30 123456';
+            $settings['company']['email'] = 'contact@example.com';
+            self::assertSame(['result' => null], $save($settings));
+
+            $settings['invoice']['zugferdInvoiceAttachment'] = 'false';
+            $settings['company']['name'] = '';
+            self::assertSame(['result' => null], $save($settings));
+            self::assertSame(3, $saveCount);
+        } finally {
+            $EventManager->removeEvent('onAjaxCallBefore', $callback);
+        }
     }
 
     public function testProcessingStatusEndpointsPersistAndExposeCrudLifecycle(): void
