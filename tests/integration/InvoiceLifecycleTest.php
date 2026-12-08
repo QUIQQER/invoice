@@ -552,6 +552,11 @@ class InvoiceLifecycleTest extends SqliteIntegrationTestCase
 
         $CreditNote = $CreditNoteDraft->post($SystemUser);
         self::assertSame(QUI\ERP\Constants::TYPE_INVOICE_CREDIT_NOTE, $CreditNote->getInvoiceType());
+
+        $referenceText = (string)$CreditNote->getAttribute('additional_invoice_text');
+        self::assertStringContainsString('#' . $Invoice->getPrefixedNumber() . ' ', $referenceText);
+        self::assertStringNotContainsString($Invoice->getUUID(), $referenceText);
+
         self::assertNotSame('', $CreditNote->getView()->getDownloadLink());
         self::assertNotSame('', OutputProviderCreditNote::getMailSubject($CreditNote->getUUID()));
         self::assertNotSame('', OutputProviderCreditNote::getMailBody($CreditNote->getUUID()));
