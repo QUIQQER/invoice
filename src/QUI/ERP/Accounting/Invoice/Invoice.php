@@ -1109,7 +1109,7 @@ class Invoice extends QUI\QDOM implements ErpEntityInterface, ErpTransactionsInt
             'quiqqer/invoice',
             'message.invoice.creditNote.additionalInvoiceText',
             [
-                'id' => $this->getUUID(),
+                'id' => $this->getPrefixedNumber(),
                 'date' => $Formatter->format($currentDate)
             ]
         );

@@ -1,45 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<events>
-    <event on="onPackageSetup" fire="\QUI\ERP\Accounting\Invoice\EventHandler::onPackageSetup"/>
-    <event on="onPackageSetup" fire="\QUI\ERP\Accounting\Invoice\EventHandler::onProductsPackageSetup"/>
+<quiqqer xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://www.quiqqer.com/docs/schemas/2.x/events.xsd">
+    <events>
+        <event on="onPackageSetup" fire="\QUI\ERP\Accounting\Invoice\EventHandler::onPackageSetup"/>
+        <event on="onPackageSetup" fire="\QUI\ERP\Accounting\Invoice\EventHandler::onProductsPackageSetup"/>
 
-    <event on="onTransactionCreate"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onTransactionCreate"
-    />
+        <event on="onTransactionCreate"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onTransactionCreate"
+        />
 
-    <event on="onTransactionStatusChange"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onTransactionStatusChange"
-    />
+        <event on="onTransactionStatusChange"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onTransactionStatusChange"
+        />
 
-    <event on="onQuiqqer::frontend-users::user-address-top"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onFrontendUsersAddressTop"
-    />
+        <event on="onQuiqqer::frontend-users::user-address-top"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onFrontendUsersAddressTop"
+        />
 
-    <event on="onUserSaveBegin"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onUserSaveBegin"
-    />
+        <event on="onUserSaveBegin"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onUserSaveBegin"
+        />
 
-    <event on="onQuiqqerErpGetCommentsByUser"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpGetCommentsByUser"
-    />
+        <event on="onQuiqqerErpGetCommentsByUser"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpGetCommentsByUser"
+        />
 
-    <event on="onQuiqqerErpGetHistoryByUser"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpGetHistoryByUser"
-    />
+        <event on="onQuiqqerErpGetHistoryByUser"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpGetHistoryByUser"
+        />
 
-    <event on="onQuiqqerErpOutputSendMailBefore"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpOutputSendMailBefore"
-    />
+        <event on="onQuiqqerErpOutputSendMailBefore"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpOutputSendMailBefore"
+        />
 
-    <event on="onQuiqqerErpOutputSendMail"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpOutputSendMail"
-    />
+        <event on="onQuiqqerErpOutputSendMail"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerErpOutputSendMail"
+        />
 
-    <event on="onQuiqqerHtmlToPDFCreated"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerHtmlToPDFCreated"
-    />
+        <event on="onAjaxCallBefore"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onAjaxCallBefore"
+        />
 
-    <event on="onQuiqqerMigrationV2"
-           fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerMigrationV2"
-    />
-</events>
+        <event on="onQuiqqerHtmlToPDFCreated"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerHtmlToPDFCreated"
+        />
+
+        <event on="onQuiqqerMigrationV2"
+               fire="\QUI\ERP\Accounting\Invoice\EventHandler::onQuiqqerMigrationV2"
+        />
+    </events>
+</quiqqer>

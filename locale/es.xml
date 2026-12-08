@@ -1149,6 +1149,13 @@
     </groups>
 
     <groups name="quiqqer/invoice" datatype="php">
+        <locale name="invoice.settings.zugferd.seller.invalid">
+<es><![CDATA[No se puede activar ZUGFeRD. Complete o corrija estos campos en los datos de la empresa: [fields].]]></es>
+        </locale>
+        <locale name="invoice.settings.zugferd.seller.identifier">
+<es><![CDATA[NIF-IVA o número de registro mercantil]]></es>
+        </locale>
+
 
         <locale name="message.ajax.backend.linkTransaction.error.tx_already_linked">
 <es><![CDATA[La transacción "[txId]" ya está vinculada a la factura "[invoiceNo]".]]></es>

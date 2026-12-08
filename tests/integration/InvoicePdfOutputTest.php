@@ -109,7 +109,19 @@ class InvoicePdfOutputTest extends SqliteIntegrationTestCase
         self::assertNotNull($ErpConfig);
         $previousZugferdAttachment = $InvoiceConfig->getValue('invoice', 'zugferdInvoiceAttachment');
         $previousZugferdAttachmentType = $InvoiceConfig->getValue('invoice', 'zugferdInvoiceAttachmentType');
-        $previousCompanyName = $ErpConfig->getValue('company', 'name');
+        $sellerSettings = [
+            'name' => 'PHPUnit Seller',
+            'country' => ' de ',
+            'register' => 'HRB 12345',
+            'taxId' => '',
+            'taxNumber' => '12/345/67890'
+        ];
+        $previousCompanySettings = [];
+
+        foreach (array_keys($sellerSettings) as $field) {
+            $previousCompanySettings[$field] = $ErpConfig->getValue('company', $field);
+        }
+
         $pdfFile = null;
         $pdfEventCallback = [EventHandler::class, 'onQuiqqerHtmlToPDFCreated'];
         $pdfEventAdded = false;
@@ -118,7 +130,9 @@ class InvoicePdfOutputTest extends SqliteIntegrationTestCase
             $InvoiceConfig->setValue('invoice', 'zugferdInvoiceAttachment', 1);
             $InvoiceConfig->setValue('invoice', 'zugferdInvoiceAttachmentType', 2);
             $InvoiceConfig->save();
-            $ErpConfig->setValue('company', 'name', 'PHPUnit Seller');
+            foreach ($sellerSettings as $field => $value) {
+                $ErpConfig->setValue('company', $field, $value);
+            }
             $ErpConfig->save();
 
             if (!$this->hasPdfCreatedEventCallback()) {
@@ -171,6 +185,12 @@ class InvoicePdfOutputTest extends SqliteIntegrationTestCase
             self::assertSame($Invoice->getPrefixedNumber(), $documentNo);
             self::assertSame('EUR', $invoiceCurrency);
             self::assertInstanceOf(DateTime::class, $documentDate);
+
+            $legalOrgId = null;
+            $legalOrgType = null;
+            $legalOrgName = null;
+            $Reader->getDocumentSellerLegalOrganisation($legalOrgId, $legalOrgType, $legalOrgName);
+            self::assertSame('HRB 12345', $legalOrgId);
         } finally {
             if ($pdfEventAdded) {
                 QUI::getEvents()->removeEvent('onQuiqqerHtmlToPDFCreated', $pdfEventCallback);
@@ -189,7 +209,9 @@ class InvoicePdfOutputTest extends SqliteIntegrationTestCase
                 $previousZugferdAttachmentType
             );
             $InvoiceConfig->save();
-            $this->restoreConfigValue($ErpConfig, 'company', 'name', $previousCompanyName);
+            foreach ($previousCompanySettings as $field => $value) {
+                $this->restoreConfigValue($ErpConfig, 'company', $field, $value);
+            }
             $ErpConfig->save();
 
             if (is_string($pdfFile) && file_exists($pdfFile)) {

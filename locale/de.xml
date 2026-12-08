@@ -1383,6 +1383,13 @@
     </groups>
 
     <groups name="quiqqer/invoice" datatype="php">
+        <locale name="invoice.settings.zugferd.seller.invalid">
+<de><![CDATA[ZUGFeRD kann nicht aktiviert werden. Bitte ergänzen oder korrigieren Sie unter Betreiberdaten: [fields].]]></de>
+        </locale>
+        <locale name="invoice.settings.zugferd.seller.identifier">
+<de><![CDATA[Umsatzsteuer-ID oder Registernummer (Feld „Register“)]]></de>
+        </locale>
+
 
         <locale name="message.ajax.backend.linkTransaction.error.tx_already_linked">
 <de><![CDATA[Die Transaktion "[txId]" ist bereits mit Rechnung "[invoiceNo]" verknüpft.]]></de>
