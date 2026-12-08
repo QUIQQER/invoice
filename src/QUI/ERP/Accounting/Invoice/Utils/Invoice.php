@@ -15,6 +15,7 @@ use QUI\ERP\Accounting\Invoice\Settings;
 use QUI\ERP\Currency\Currency;
 use QUI\ExceptionStack;
 use QUI\ERP\Defaults;
+use ReflectionClass;
 use IntlDateFormatter;
 use horstoeko\zugferd\ZugferdDocumentBuilder;
 use horstoeko\zugferd\ZugferdProfiles;
@@ -49,6 +50,21 @@ use function strtotime;
  */
 class Invoice
 {
+    private const ELECTRONIC_INVOICE_SELLER_FIELDS = [
+        'name',
+        'country',
+        'register',
+        'taxId',
+        'taxNumber',
+        'street',
+        'zipCode',
+        'city',
+        'owner',
+        'phone',
+        'fax',
+        'email'
+    ];
+
     /**
      * Tries to get an invoice by string
      *
@@ -930,6 +946,120 @@ class Invoice
     }
 
     /**
+     * @param array<string, mixed> $pendingSettings Company fields submitted in the same settings save.
+     * @return list<string>
+     */
+    public static function getInvalidZugferdSellerFields(int $profile, array $pendingSettings = []): array
+    {
+        $seller = self::getElectronicInvoiceSellerSettings($pendingSettings);
+        $requiresSellerContact = in_array($profile, [
+            ZugferdProfiles::PROFILE_XRECHNUNG,
+            ZugferdProfiles::PROFILE_XRECHNUNG_2,
+            ZugferdProfiles::PROFILE_XRECHNUNG_2_1,
+            ZugferdProfiles::PROFILE_XRECHNUNG_2_2,
+            ZugferdProfiles::PROFILE_XRECHNUNG_2_3,
+            ZugferdProfiles::PROFILE_XRECHNUNG_3
+        ], true);
+
+        // ZUGFeRD BR-06 and BR-08/09. XRechnung adds BR-DE-2 through BR-DE-7.
+        $required = ['name', 'country'];
+
+        if ($requiresSellerContact) {
+            $required = [...$required, 'city', 'zipCode', 'owner', 'phone', 'email'];
+        }
+
+        $invalid = [];
+
+        foreach ($required as $field) {
+            if ($seller[$field] === '') {
+                $invalid[] = $field;
+            }
+        }
+
+        $taxId = $seller['taxId'];
+
+        // BR-CO-26 accepts BT-30 or BT-31 from our company settings. BT-32 is a separate field.
+        if ($taxId === '' && $seller['register'] === '') {
+            $invalid[] = 'taxIdOrRegister';
+        } elseif ($taxId !== '') {
+            $prefix = substr($taxId, 0, 2);
+            $taxIdPrefixes = [...self::getZugferdCountryCodes(), 'EL', 'XI'];
+
+            if (strlen($taxId) <= 2 || !in_array($prefix, $taxIdPrefixes, true)) {
+                $invalid[] = 'taxId';
+            }
+        }
+
+        if (
+            $requiresSellerContact
+            && $seller['email'] !== ''
+            && !filter_var($seller['email'], FILTER_VALIDATE_EMAIL)
+        ) {
+            $invalid[] = 'email';
+        }
+
+        return $invalid;
+    }
+
+    /**
+     * @param array<string, mixed> $pendingSettings
+     * @return array<string, string>
+     */
+    private static function getElectronicInvoiceSellerSettings(array $pendingSettings = []): array
+    {
+        $seller = [];
+
+        foreach (self::ELECTRONIC_INVOICE_SELLER_FIELDS as $field) {
+            if (array_key_exists($field, $pendingSettings)) {
+                $value = $pendingSettings[$field];
+                $value = is_string($value) ? strip_tags($value) : '';
+            } else {
+                $value = Defaults::conf('company', $field);
+            }
+
+            $seller[$field] = is_string($value) ? trim($value) : '';
+        }
+
+        $seller['country'] = self::resolveZugferdCountryCode($seller['country']);
+        $seller['taxId'] = strtoupper($seller['taxId']);
+
+        return $seller;
+    }
+
+    private static function resolveZugferdCountryCode(string $country): string
+    {
+        if ($country === '') {
+            return '';
+        }
+
+        $countryCode = strtoupper($country);
+        $countryCodes = self::getZugferdCountryCodes();
+
+        if (in_array($countryCode, $countryCodes, true)) {
+            return $countryCode;
+        }
+
+        $Locale = QUI::getSystemLocale();
+        $countryName = mb_strtolower($country);
+
+        foreach (QUI\Countries\Manager::getCompleteList() as $Country) {
+            if (mb_strtolower($Country->getName($Locale)) === $countryName) {
+                $countryCode = strtoupper($Country->getCode());
+
+                return in_array($countryCode, $countryCodes, true) ? $countryCode : '';
+            }
+        }
+
+        return '';
+    }
+
+    /** @return array<string, string> */
+    private static function getZugferdCountryCodes(): array
+    {
+        return (new ReflectionClass(ZugferdCountryCodes::class))->getConstants();
+    }
+
+    /**
      * @throws QUI\ERP\Exception
      * @throws QUI\Exception
      * @throws QUI\Users\Exception
@@ -979,76 +1109,40 @@ class Invoice
             $document->setDocumentSupplyChainEvent($date);
         }
 
-        $getCompanySetting = static function (string $setting): string {
-            $value = Defaults::conf('company', $setting);
+        $seller = self::getElectronicInvoiceSellerSettings();
+        $document->setDocumentSeller($seller['name']);
 
-            return is_string($value) ? $value : '';
-        };
-
-        // ids
-        $taxId = $getCompanySetting('taxId');
-        $taxNumber = $getCompanySetting('taxNumber');
-
-        // seller / owner
-        $companyName = $getCompanySetting('name');
-        $document->setDocumentSeller($companyName);
-
-        // @todo global seller id
-        //  ->addDocumentSellerGlobalId("4000001123452", "0088");
-
-        if (!empty($taxNumber)) {
-            $document->addDocumentSellerTaxRegistration("FC", $taxNumber);
+        if ($seller['register'] !== '') {
+            $document->setDocumentSellerLegalOrganisation($seller['register'], null, null);
         }
 
-        if (!empty($taxId)) {
-            $document->addDocumentSellerTaxRegistration("VA", $taxId);
+        if ($seller['taxNumber'] !== '') {
+            $document->addDocumentSellerTaxRegistration(ZugferdReferenceCodeQualifiers::FISC_NUMB, $seller['taxNumber']);
         }
 
-        // address
-        $country = $getCompanySetting('country');
-
-        if (strlen($country) !== 2) {
-            $DefaultLocale = QUI::getSystemLocale();
-
-            foreach (QUI\Countries\Manager::getCompleteList() as $Country) {
-                if ($Country->getName($DefaultLocale) === $country) {
-                    $country = $Country->getCode();
-                    break;
-                }
-            }
+        if ($seller['taxId'] !== '') {
+            $document->addDocumentSellerTaxRegistration(ZugferdReferenceCodeQualifiers::VAT_REGI_NUMB, $seller['taxId']);
         }
-
-        if (strlen($country) !== 2) {
-            $country = '';
-        }
-        $street = $getCompanySetting('street');
-        $zipCode = $getCompanySetting('zipCode');
-        $city = $getCompanySetting('city');
 
         $document->setDocumentSellerAddress(
-            $street,
-            "",
-            "",
-            $zipCode,
-            $city,
-            $country
+            $seller['street'],
+            null,
+            null,
+            $seller['zipCode'],
+            $seller['city'],
+            $seller['country']
         );
 
-        $email = $getCompanySetting('email');
-        $document->setDocumentSellerCommunication(
-            ZugferdElectronicAddressScheme::UNECE3155_EM,
-            $email
-        );
+        if ($seller['email'] !== '') {
+            $document->setDocumentSellerCommunication(ZugferdElectronicAddressScheme::UNECE3155_EM, $seller['email']);
+        }
 
-        $owner = $getCompanySetting('owner');
-        $phone = $getCompanySetting('phone');
-        $fax = $getCompanySetting('fax');
         $document->setDocumentSellerContact(
-            $owner, // @todo contact person
-            '',     // @todo contact department
-            $phone, // @todo contact phone
-            $fax,   // @todo contact fax
-            $email  // @todo contact email
+            $seller['owner'],
+            null,
+            $seller['phone'],
+            $seller['fax'],
+            $seller['email']
         );
 
         // bank stuff

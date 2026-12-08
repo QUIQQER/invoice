@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<quiqqer>
+<quiqqer xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://www.quiqqer.com/docs/schemas/2.x/settings.xsd">
     <settings name="ERP">
 
         <config>
@@ -52,7 +53,7 @@
                 </conf>
                 <conf name="zugferdInvoiceAttachment">
                     <type><![CDATA[bool]]></type>
-                    <defaultvalue><![CDATA[1]]></defaultvalue>
+                    <defaultvalue><![CDATA[0]]></defaultvalue>
                 </conf>
                 <conf name="zugferdInvoiceAttachmentType">
                     <type><![CDATA[int]]></type>

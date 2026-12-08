@@ -496,14 +496,18 @@ class InvoiceLifecycleTest extends SqliteIntegrationTestCase
         $previousZugferdAttachment = $Config->getValue('invoice', 'zugferdInvoiceAttachment');
         $previousZugferdAttachmentType = $Config->getValue('invoice', 'zugferdInvoiceAttachmentType');
         $ErpConfig = QUI::getPackage('quiqqer/erp')->getConfig();
-        $previousCompanyName = $ErpConfig->getValue('company', 'name');
+        $previousCompanySettings = [];
+        $sellerSettings = [
+            'name' => 'PHPUnit Seller',
+            'country' => 'DE',
+            'taxId' => 'DE123456789'
+        ];
+        foreach (array_keys($sellerSettings) as $field) {
+            $previousCompanySettings[$field] = $ErpConfig->getValue('company', $field);
+        }
         $zugferdPdfFile = sys_get_temp_dir() . '/invoice-zugferd-' . $Invoice->getUUID() . '.pdf';
 
         try {
-            // The CI setup has no company profile, but ZUGFeRD requires a seller name in its embedded XML.
-            $ErpConfig->setValue('company', 'name', 'PHPUnit Seller');
-            $ErpConfig->save();
-
             $Pdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir()]);
             $Pdf->WriteHTML('<h1>PHPUnit invoice</h1>');
             $Pdf->Output($zugferdPdfFile, \Mpdf\Output\Destination::FILE);
@@ -516,6 +520,17 @@ class InvoiceLifecycleTest extends SqliteIntegrationTestCase
 
             $ZugferdDocument = new QUI\HtmlToPdf\Document();
             $ZugferdDocument->setAttribute('Entity', $Invoice);
+
+            $ErpConfig->setValue('company', 'name', '');
+            $ErpConfig->save();
+            $plainPdf = file_get_contents($zugferdPdfFile);
+            EventHandler::onQuiqqerHtmlToPDFCreated($ZugferdDocument, $zugferdPdfFile);
+            self::assertSame($plainPdf, file_get_contents($zugferdPdfFile));
+
+            foreach ($sellerSettings as $field => $value) {
+                $ErpConfig->setValue('company', $field, $value);
+            }
+            $ErpConfig->save();
             EventHandler::onQuiqqerHtmlToPDFCreated($ZugferdDocument, $zugferdPdfFile);
 
             $zugferdXml = \horstoeko\zugferd\ZugferdDocumentPdfReader::getXmlFromFile($zugferdPdfFile);
@@ -525,7 +540,13 @@ class InvoiceLifecycleTest extends SqliteIntegrationTestCase
             $Config->setValue('invoice', 'zugferdInvoiceAttachment', $previousZugferdAttachment);
             $Config->setValue('invoice', 'zugferdInvoiceAttachmentType', $previousZugferdAttachmentType);
             $Config->save();
-            $ErpConfig->setValue('company', 'name', $previousCompanyName);
+            foreach ($previousCompanySettings as $field => $value) {
+                if ($value === false) {
+                    $ErpConfig->del('company', $field);
+                } else {
+                    $ErpConfig->setValue('company', $field, $value);
+                }
+            }
             $ErpConfig->save();
 
             if (file_exists($zugferdPdfFile)) {
