@@ -498,7 +498,7 @@
 <en><![CDATA[Global invoice text]]></en>
         </locale>
         <locale name="invoice.settings.invoice.globalInvoiceText.description">
-<en><![CDATA[This text is displayed in every invoice as additional text.]]></en>
+<en><![CDATA[This text is displayed in every invoice as additional text. Use [salutationText] to insert the full greeting.]]></en>
         </locale>
 
         <locale name="invoice.settings.invoice.productDescriptionSource">

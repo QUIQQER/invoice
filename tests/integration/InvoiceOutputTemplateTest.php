@@ -14,7 +14,9 @@ use QUI\ERP\Accounting\Invoice\Output\OutputProviderInvoice;
 use QUI\ERP\Accounting\Payments\Methods\Invoice\Payment as InvoicePayment;
 use QUI\ERP\Order\Handler as OrderHandler;
 use QUI\Interfaces\Users\User as UserInterface;
+use QUI\LocaleRuntimeCache;
 use QUITests\ERP\Accounting\Invoice\SqliteIntegrationTestCase;
+use ReflectionProperty;
 use Throwable;
 
 class InvoiceOutputTemplateTest extends SqliteIntegrationTestCase
@@ -90,6 +92,51 @@ class InvoiceOutputTemplateTest extends SqliteIntegrationTestCase
         self::assertSame('', $templateData['Address']->getName());
         self::assertFalse($templateData['Address']->getAttribute('city'));
         self::assertFalse($templateData['DeliveryAddress']);
+    }
+
+    public function testSalutationIsResolvedInMailAndInvoiceTexts(): void
+    {
+        $SystemUser = QUI::getUsers()->getSystemUser();
+        $Draft = Factory::getInstance()->createInvoice($SystemUser, $this->globalProcessId);
+        $Draft->setAttribute('payment_method', -1);
+        $Draft->setAttribute('contact_person', 'Alex &amp; Sam');
+        $Draft->setAttribute('additional_invoice_text', '<strong>[salutationText]</strong>');
+        $Draft->setCurrency('EUR');
+        $Draft->addArticle($this->createArticle('SALUTATION'));
+        $Draft->save($SystemUser);
+
+        $Locale = QUI::getLocale();
+        $Locale->setCurrent('');
+        $language = $Locale->getCurrent();
+        $Cache = new ReflectionProperty(LocaleRuntimeCache::class, 'languages');
+        $originalTranslations = $Cache->getValue();
+
+        try {
+            $Locale->initConfig('quiqqer/invoice', $language);
+            LocaleRuntimeCache::set($language, 'quiqqer/invoice', [
+                'global.invoice.text' => '<p>[salutationText]</p>',
+                'invoice.send.mail.message' => '<h1>[salutationText]</h1>'
+            ]);
+            $Locale->initConfig('quiqqer/erp', $language);
+            LocaleRuntimeCache::set($language, 'quiqqer/erp', [
+                'salutation.neutral.contact_name' => 'Hello [name],'
+            ]);
+
+            $templateData = OutputProviderInvoice::getTemplateData($Draft->getUUID());
+
+            self::assertSame('<p>Hello Alex &amp; Sam,</p>', $templateData['globalInvoiceText']);
+            self::assertSame(
+                '<strong>Hello Alex &amp; Sam,</strong>',
+                $templateData['this']->getAttribute('additional_invoice_text')
+            );
+            self::assertSame(
+                '<h1>Hello Alex &amp; Sam,</h1>',
+                OutputProviderInvoice::getMailBody($Draft->getUUID())
+            );
+            self::assertSame('<strong>[salutationText]</strong>', $Draft->getAttribute('additional_invoice_text'));
+        } finally {
+            $Cache->setValue($originalTranslations);
+        }
     }
 
     public function testTemplateDataSuppressesDuplicateDeliveryAddressAndResolvesAvailableOrder(): void
