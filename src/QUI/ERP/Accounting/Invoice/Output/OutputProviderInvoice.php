@@ -30,10 +30,15 @@ use function array_merge;
 use function class_exists;
 use function extension_loaded;
 use function get_class;
+use function html_entity_decode;
+use function htmlspecialchars;
 use function implode;
 use function in_array;
+use function is_string;
 use function json_decode;
 use function number_format;
+use function str_contains;
+use function str_replace;
 use function strtotime;
 use function time;
 use function trim;
@@ -227,15 +232,33 @@ class OutputProviderInvoice implements OutputProviderInterface
             }
         }
 
-        QUI::getLocale()->setTemporaryCurrent($Customer->getLang());
+        $Locale = QUI::getLocale();
+        $Locale->setTemporaryCurrent($Customer->getLang());
 
         $InvoiceView->setAttributes($Invoice->getAttributes());
 
-        // global invoice text
-        $globalInvoiceText = '';
+        $globalInvoiceText = $Locale->get('quiqqer/invoice', 'global.invoice.text');
+        $additionalInvoiceText = $InvoiceView->getAttribute('additional_invoice_text');
+        $salutationPlaceholder = '[salutationText]';
+        $hasGlobalSalutation = str_contains($globalInvoiceText, $salutationPlaceholder);
+        $hasAdditionalSalutation = is_string($additionalInvoiceText)
+            && str_contains($additionalInvoiceText, $salutationPlaceholder);
 
-        if (QUI::getLocale()->get('quiqqer/invoice', 'global.invoice.text') !== '') {
-            $globalInvoiceText = QUI::getLocale()->get('quiqqer/invoice', 'global.invoice.text');
+        if ($hasGlobalSalutation || $hasAdditionalSalutation) {
+            $contactPerson = trim((string)$Invoice->getAttribute('contact_person'));
+            $salutationText = self::getSalutationText($Customer, $Locale, $contactPerson);
+            $salutationHtml = htmlspecialchars($salutationText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+            if ($hasGlobalSalutation) {
+                $globalInvoiceText = str_replace($salutationPlaceholder, $salutationHtml, $globalInvoiceText);
+            }
+
+            if ($hasAdditionalSalutation) {
+                $InvoiceView->setAttribute(
+                    'additional_invoice_text',
+                    str_replace($salutationPlaceholder, $salutationHtml, $additionalInvoiceText)
+                );
+            }
         }
 
         // order number
@@ -374,19 +397,21 @@ class OutputProviderInvoice implements OutputProviderInterface
         return $Locale->get(
             'quiqqer/invoice',
             'invoice.send.mail.message',
-            self::getInvoiceLocaleVar($Invoice, $Customer)
+            self::getInvoiceLocaleVar($Invoice, $Customer, forHtml: true)
         );
     }
 
     /**
      * @param Invoice|InvoiceTemporary $Invoice
      * @param QUI\ERP\User|null $Customer
+     * @param bool $forHtml Whether the greeting will be inserted into an HTML message.
      * @return array<string, mixed>
      * @throws QUI\Exception
      */
     protected static function getInvoiceLocaleVar(
         Invoice | InvoiceTemporary $Invoice,
-        ?QUI\ERP\User $Customer
+        ?QUI\ERP\User $Customer,
+        bool $forHtml = false
     ): array {
         $Locale = $Customer?->getLocale() ?? QUI::getLocale();
 
@@ -400,6 +425,11 @@ class OutputProviderInvoice implements OutputProviderInterface
 
         // contact person
         $contactPerson = trim((string)$Invoice->getAttribute('contact_person'));
+        $salutationText = self::getSalutationText($Customer, $Locale, $contactPerson);
+
+        if ($forHtml) {
+            $salutationText = htmlspecialchars($salutationText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
 
         if (empty($contactPerson)) {
             // Fetch contact person from live user (if existing)
@@ -421,9 +451,28 @@ class OutputProviderInvoice implements OutputProviderInterface
             'systemCompany' => self::getCompanyName(),
 
             'contactPerson' => $contactPerson,
-            'contactPersonOrName' => $contactPerson,
-            'salutationText' => QUI\ERP\Utils\User::getUserSalutation($Customer, $Locale)
-        ], $customerVariables);
+            'contactPersonOrName' => $contactPerson
+        ], $customerVariables, [
+            'salutationText' => $salutationText
+        ]);
+    }
+
+    private static function getSalutationText(
+        QUI\ERP\User $Customer,
+        Locale $Locale,
+        string $contactPerson
+    ): string {
+        if ($contactPerson !== '' && !is_numeric($contactPerson)) {
+            // Use the invoice contact for the greeting while preserving the original customer data.
+            $Customer = clone $Customer;
+            $Address = $Customer->getStandardAddress();
+            $Address->setAttribute('contactPerson', $contactPerson);
+            $Customer->setAddress($Address);
+        }
+
+        $salutation = QUI\ERP\Utils\User::getUserSalutation($Customer, $Locale);
+
+        return html_entity_decode($salutation, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
     /**
