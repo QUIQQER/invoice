@@ -18,16 +18,17 @@ class InvoicePlaceholdersUnitTest extends TestCase
             ->onlyMethods(['get'])
             ->getMock();
         $Locale->setCurrent('en');
-        $Locale->expects(self::once())
+        $Locale->expects(self::exactly(2))
             ->method('get')
-            ->with('quiqqer/erp', 'salutation.formal.company_generic')
-            ->willReturn('Dear Sir or Madam,');
+            ->with('quiqqer/erp', 'salutation.neutral.contact_name', ['name' => 'Alex &amp; <Sam>'])
+            ->willReturn('Hello Alex &amp; <Sam>,');
 
         $Customer = $this->getMockBuilder(User::class)
             ->setConstructorArgs([[
                 'uuid' => 'invoice-placeholder-test',
                 'lang' => 'en',
-                'isCompany' => true
+                'isCompany' => true,
+                'address' => ['contactPerson' => 'Previous Contact']
             ]])
             ->onlyMethods(['getLocale'])
             ->getMock();
@@ -38,13 +39,16 @@ class InvoicePlaceholdersUnitTest extends TestCase
         $Draft->method('getAttribute')->willReturnMap([
             ['date', '2026-09-29'],
             ['hash', 'invoice-placeholder-test'],
-            ['contact_person', 'Test Contact']
+            ['contact_person', 'Alex &amp; <Sam>']
         ]);
 
         $Method = new ReflectionMethod(OutputProviderInvoice::class, 'getInvoiceLocaleVar');
         $variables = $Method->invoke(null, $Draft, $Customer);
+        $htmlVariables = $Method->invoke(null, $Draft, $Customer, true);
 
-        self::assertSame('Dear Sir or Madam,', $variables['salutationText']);
+        self::assertSame('Hello Alex & <Sam>,', $variables['salutationText']);
+        self::assertSame('Hello Alex &amp; &lt;Sam&gt;,', $htmlVariables['salutationText']);
+        self::assertSame('Previous Contact', $Customer->getStandardAddress()->getAttribute('contactPerson'));
     }
 
     /**

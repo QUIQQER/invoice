@@ -99,7 +99,7 @@ class OutputProviderCreditNote extends OutputProviderInvoice
         $Locale = $Customer?->getLocale() ?? QUI::getLocale();
 
         // Additional mail placeholders for cancelled invoice
-        $mailVars = OutputProviderInvoice::getInvoiceLocaleVar($Invoice, $Customer);
+        $mailVars = OutputProviderInvoice::getInvoiceLocaleVar($Invoice, $Customer, forHtml: true);
         $cancelledInvoiceId = $Invoice->getData('originalIdPrefixed');
 
         if (empty($cancelledInvoiceId)) {

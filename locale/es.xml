@@ -422,7 +422,7 @@
 <es><![CDATA[Texto global de las facturas]]></es>
         </locale>
         <locale name="invoice.settings.invoice.globalInvoiceText.description">
-<es><![CDATA[Este texto se añade como información adicional en todas las facturas.]]></es>
+<es><![CDATA[Este texto se añade como información adicional en todas las facturas. Utilice [salutationText] para insertar el saludo completo.]]></es>
         </locale>
 
         <locale name="invoice.settings.invoice.productDescriptionSource">
